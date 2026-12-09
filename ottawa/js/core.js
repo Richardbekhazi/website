@@ -8,10 +8,13 @@ const TX = window.TEXTURES || {};   // CC0 photo textures (data/textures.js); th
 
 // ---------- renderer / scene ----------
 const canvas = document.getElementById('view');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// phones and tablets (R65): a finger is the main pointer, or ?touch to test on a computer. They get touch buttons
+// (js/touch.js) and lighter graphics: fewer pixels and a smaller, simpler shadow map, so the game stays smooth.
+const TOUCH = /[?&]touch(=|&|$)/.test(location.search) || (window.matchMedia && matchMedia('(pointer: coarse)').matches);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, TOUCH ? 1.5 : 2));
 renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = TOUCH ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
 // filmic tone mapping: softer highlights and less "cartoon" colour, closer to a photo
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -20,7 +23,12 @@ const HORIZON = TX.skyInfo ? new THREE.Color(TX.skyInfo.horizon).lerp(new THREE.
 scene.background = new THREE.Color(HORIZON);
 scene.fog = new THREE.Fog(HORIZON, 220, 900);
 const camera = new THREE.PerspectiveCamera(60, 1, 0.25, 3000);
-function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
+function resize() {
+  renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight;
+  // phone held upright (R65): widen the view so you still see the street to the sides (at most 85° tall)
+  camera.fov = camera.aspect >= 1 ? 60 : Math.min(85, 2 * Math.atan(Math.tan(30 * Math.PI / 180) / Math.sqrt(camera.aspect)) * 180 / Math.PI);
+  camera.updateProjectionMatrix();
+}
 addEventListener('resize', resize); resize();
 
 // sky dome: blue overhead fading to a pale horizon, with soft cumulus clouds (like the Street View day)
@@ -53,7 +61,7 @@ scene.add(new THREE.HemisphereLight(0xcfe0f5, 0x5d6446, 0.62));
 const sun = new THREE.DirectionalLight(0xfff0d8, 1.05);
 sun.castShadow = true;
 // 4096 px over 160 m = 4 cm per shadow pixel near the player: crisp eaves, poles and tree shadows
-sun.shadow.mapSize.set(4096, 4096);
+sun.shadow.mapSize.set(TOUCH ? 2048 : 4096, TOUCH ? 2048 : 4096);   // phones: 2048 (8 cm per pixel), a quarter of the work
 Object.assign(sun.shadow.camera, { left: -80, right: 80, top: 80, bottom: -80, near: 1, far: 400 });
 sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.03; sun.shadow.radius = 2;
 scene.add(sun, sun.target);
