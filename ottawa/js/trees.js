@@ -15,6 +15,9 @@ function nearRoad(x, z, margin) {
 }
 // trees: [x, z, height m, crown radius m]
 const treeSpots = [];
+// R73: every planted tree [x, ground y, z, height, crown radius, turn, conifer?, grid item], and the simple tree meshes,
+// so js/models.js can draw ChatGPT's tree models instead
+const treeSlots = [], treeProc = [];
 function treeOK(x, z, pad = 2.2) {
   if (inBuilding(x, z, pad) || nearRoad(x, z, 1.2)) return false;
   // R59 round 7: not growing through a pole, sign or tower (street furniture is in the grid as 'tree' items)
@@ -51,18 +54,22 @@ if (LD) {
   treeSpots.forEach(([x, z, h, r], i) => {
     // the model is 6.4 m tall with a 2.2 m crown; stretch it to the measured height and crown
     const sy = h / 6.4, sxz = Math.max(0.35, r / 2.2);
-    q.setFromAxisAngle(UP, rand() * 6.28); ps.set(x, heightAt(x, z) - 0.1, z);
+    const yaw = rand() * 6.28; q.setFromAxisAngle(UP, yaw); ps.set(x, heightAt(x, z) - 0.1, z);
     sc.set(Math.min(sxz, sy * 1.2), sy, Math.min(sxz, sy * 1.2)); m.compose(ps, q, sc);
     const trunkM = new THREE.Matrix4().compose(ps, q, new THREE.Vector3(Math.max(0.6, sxz * 0.8), sy, Math.max(0.6, sxz * 0.8)));
     trunks.setMatrixAt(i, trunkM);
     const parts = [[trunks, i, trunkM.clone()]];
     // tall narrow crowns read as conifers (spruce / cedar are common in Ottawa)
-    if (r < h * 0.14 && h > 7) { parts.push([pines, np, m.clone()]); pines.setMatrixAt(np++, m); }
+    const conifer = r < h * 0.14 && h > 7;
+    if (conifer) { parts.push([pines, np, m.clone()]); pines.setMatrixAt(np++, m); }
     else { parts.push([leaves, nl, m.clone()]); leaves.setMatrixAt(nl, m); leaves.setColorAt(nl++, new THREE.Color(leafCols[Math.floor(rand() * 4)])); }
-    gridAdd({ kind: 'tree', x, z, r: 0.25 + 0.06 * h, fall: { parts, base: ps.clone() } }, x - 1, z - 1, x + 1, z + 1);
+    const item = { kind: 'tree', x, z, r: 0.25 + 0.06 * h, fall: { parts, base: ps.clone() } };
+    gridAdd(item, x - 1, z - 1, x + 1, z + 1);
+    treeSlots.push([x, ps.y, z, h, r, yaw, conifer, item]);   // R73: for ChatGPT's tree models (js/models.js)
   });
   leaves.count = nl; pines.count = np;
   for (const im of [trunks, leaves, pines]) { im.castShadow = true; im.receiveShadow = true; scene.add(im); }
+  treeProc.push(trunks, leaves, pines);   // hidden by js/models.js once the tree models have loaded
 }
 
 (window.__loadT = window.__loadT || []).push(['trees', Math.round(performance.now())]);   // load timing (see ?debug)

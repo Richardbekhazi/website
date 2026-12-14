@@ -131,6 +131,77 @@ const modelStats = { kits: 0, types: 0, placed: 0, near: 0, far: 0, ready: false
     }
   }
 
+  // R73: trees kit (ChatGPT task 03). Every tree the game planted (js/trees.js -> treeSlots) gets a species from its measured
+  // height and crown, and is stretched to that height and crown. Every 0.4 s each tree goes into the near set (detailed
+  // LOD0, within TREE_NEAR of the camera) or the far set (two crossed cut-out cards, LOD1, up to TREE_FAR); one
+  // InstancedMesh per species and set. Knocked-over trees move to a small "fallen" set so they stay down.
+  const TREE_NEAR = (typeof TOUCH !== 'undefined' && TOUCH) ? 60 : 110, TREE_FAR = 950;
+  const treeSys = { trees: [], sp: [] };
+  function speciesFor(h, r, conifer, x, z) {
+    if (conifer) return 'white_spruce';
+    if (h < 7) return 'street_maple';
+    const k = Math.abs(Math.floor(x * 7.3 + z * 13.7)) % 100;
+    if (h >= 12) return k < 60 ? 'silver_maple' : 'green_ash';
+    return k < 40 ? 'honey_locust' : k < 75 ? 'green_ash' : 'silver_maple';
+  }
+  function addTrees(gltf) {
+    if (typeof treeSlots === 'undefined' || !treeSlots.length) return;
+    gltf.scene.updateMatrixWorld(true);
+    const parts = {};
+    gltf.scene.traverse(o => {
+      if (!o.isMesh) return;
+      let a = o, m = null; while (a && !(m = /^([a-z_]+?)_LOD(\d)$/i.exec(a.name || ''))) a = a.parent;
+      if (!m) return;
+      const geo = o.geometry.clone(); geo.applyMatrix4(o.matrixWorld);
+      for (const mt of [].concat(o.material)) { if (mt.map) { mt.map.encoding = THREE.LinearEncoding; mt.map.needsUpdate = true; } mt.side = THREE.DoubleSide; if (!mt.alphaTest) mt.alphaTest = 0.39; }
+      (parts[m[1]] = parts[m[1]] || [])[Math.min(1, +m[2])] = { geo, mat: o.material };
+    });
+    const names = Object.keys(parts).filter(n => parts[n][0]);
+    if (!names.length) return;
+    const spIndex = {};
+    for (const n of names) {
+      const [l0, l1] = parts[n]; l0.geo.computeBoundingBox(); const b = l0.geo.boundingBox;
+      const mk = (g, cap) => { const im = new THREE.InstancedMesh(g, l0.mat, cap); im.castShadow = im.receiveShadow = true; im.frustumCulled = false; im.count = 0; scene.add(im); return im; };
+      spIndex[n] = treeSys.sp.length;
+      treeSys.sp.push({ name: n, H: b.max.y || 1, R: Math.max(b.max.x - b.min.x, b.max.z - b.min.z) / 2 || 1, l0: l0.geo, l1: (l1 || l0).geo, mk, n: 0, fallenN: 0 });
+    }
+    const Q = new THREE.Quaternion(), P = new THREE.Vector3(), S = new THREE.Vector3(), UPV = new THREE.Vector3(0, 1, 0);
+    for (const [x, y, z, h, r, yaw, conifer, item] of treeSlots) {
+      let n = speciesFor(h, r, conifer, x, z); if (!(n in spIndex)) n = names[0];
+      const sp = treeSys.sp[spIndex[n]], sy = h / sp.H, sxz = Math.max(0.75 * sy, Math.min(1.35 * sy, r / sp.R));
+      const m4 = new THREE.Matrix4().compose(P.set(x, y, z), Q.setFromAxisAngle(UPV, yaw), S.set(sxz, sy, sxz));
+      const t = { x, z, sp: spIndex[n], m4, item, im: null, idx: 0, fallen: -1 };
+      // the knock-over animation reads fall.parts every frame: point it at wherever this tree is drawn right now
+      if (item.fall) Object.defineProperty(item.fall, 'parts', { get: () => (t.im ? [[t.im, t.idx, t.m4]] : []), configurable: true });
+      treeSys.trees.push(t); sp.n++;
+    }
+    for (const sp of treeSys.sp) { sp.near = sp.mk(sp.l0, sp.n); sp.far = sp.mk(sp.l1, sp.n); sp.fallenIm = sp.mk(sp.l0, 256); }
+    for (const im of treeProc) im.visible = false;
+    modelStats.trees = treeSys.trees.length;
+  }
+  function treeRefresh() {
+    const cx = camera.position.x, cz = camera.position.z, N2 = TREE_NEAR * TREE_NEAR, F2 = TREE_FAR * TREE_FAR;
+    for (const sp of treeSys.sp) { sp.cn = 0; sp.cf = 0; }
+    let near = 0;
+    for (const t of treeSys.trees) {
+      const sp = treeSys.sp[t.sp];
+      if (t.item.down) {   // knocked over: keep it in the fallen set (the animation finishes there)
+        if (t.fallen < 0 && sp.fallenN < 256) { t.fallen = sp.fallenN++; sp.fallenIm.setMatrixAt(t.fallen, t.m4); sp.fallenIm.count = sp.fallenN; sp.fallenIm.instanceMatrix.needsUpdate = true; }
+        if (t.fallen >= 0) { t.im = sp.fallenIm; t.idx = t.fallen; } else t.im = null;
+        continue;
+      }
+      const dx = t.x - cx, dz = t.z - cz, d2 = dx * dx + dz * dz;
+      if (d2 > F2) { t.im = null; continue; }
+      const im = d2 < N2 ? sp.near : sp.far, i = d2 < N2 ? sp.cn++ : sp.cf++;
+      im.instanceMatrix.array.set(t.m4.elements, i * 16); t.im = im; t.idx = i; if (d2 < N2) near++;
+    }
+    for (const sp of treeSys.sp) {
+      sp.near.count = sp.cn; sp.far.count = sp.cf;
+      sp.near.instanceMatrix.needsUpdate = sp.far.instanceMatrix.needsUpdate = true;
+    }
+    modelStats.treesNear = near;
+  }
+
   const loader = new THREE.GLTFLoader();
   const kinds = Object.keys(MODEL_KITS).filter(k => MODEL_KITS[k] && MODEL_KITS[k].glb);
   let left = kinds.length;
@@ -138,8 +209,9 @@ const modelStats = { kits: 0, types: 0, placed: 0, near: 0, far: 0, ready: false
     const bin = atob(MODEL_KITS[kind].glb), buf = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
     loader.parse(buf.buffer, '', gltf => {
-      try { if (kind === 'props') addProps(gltf); else addKit(kind, MODEL_KITS[kind], gltf); } catch (e) { console.error('model kit', kind, e); }
-      if (--left === 0) { if (groups.length) { refresh(); setInterval(refresh, 400); } if (propCells.length) { propRefresh(); setInterval(propRefresh, 400); } modelStats.ready = true; }
+      try { if (kind === 'props') addProps(gltf); else if (kind === 'trees') addTrees(gltf); else addKit(kind, MODEL_KITS[kind], gltf); } catch (e) { console.error('model kit', kind, e); }
+      if (--left === 0) { if (groups.length) { refresh(); setInterval(refresh, 400); } if (propCells.length) { propRefresh(); setInterval(propRefresh, 400); }
+        if (treeSys.trees.length) { treeRefresh(); setInterval(treeRefresh, 400); } modelStats.ready = true; }
     }, e => { console.error('model kit', kind, e); if (--left === 0) modelStats.ready = true; });
   }
 })();
