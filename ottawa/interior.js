@@ -985,8 +985,8 @@ function hudLoop() {
   if (cross) cross.style.display = I.active && locked() ? '' : 'none';
   if (I.active && H.state.mode !== 'walk') { unlockMouse(); setClip(false); I.active = false; group.visible = false; lamp.intensity = 0; showBody(true); H.camera.near = 0.25; H.camera.updateProjectionMatrix(); }
   let txt = '';
-  if (I.active) txt = roomName() + (nearInsideDoor() ? '  ·  Press E to go outside' : '') + (locked() ? '' : '  ·  Click to look around with the mouse');
-  else if (nearOutsideDoor()) txt = 'Press E to go inside your home';
+  if (I.active) txt = roomName() + (I.touch ? '' : (nearInsideDoor() ? '  ·  Press E to go outside' : '') + (locked() ? '' : '  ·  Click to look around with the mouse'));   // TOUCH hook: no keyboard/mouse hints on phones
+  else if (nearOutsideDoor()) txt = I.touch ? 'Tap 🏠 Go in to enter your home' : 'Press E to go inside your home';
   if (hud.textContent !== txt) { hud.textContent = txt; hud.style.display = txt ? '' : 'none'; }
 }
 
@@ -1035,6 +1035,14 @@ I.init = function (hooks) {
   I.ready = true;
   hudLoop();
 };
+// TOUCH hook (main session, R71, the owner asked: on a phone "no way to look up or down" and "no way to go outside"):
+// js/touch.js looks around with a finger, leaves from anywhere, and asks whether you are at the front door.
+I.touch = false;
+I.look = function (dYaw, dPitch) { if (!I.active) return; H.state.walk.heading += dYaw; pitch = Math.max(-1.3, Math.min(1.3, pitch + dPitch)); };
+I.leaveNow = function () { if (I.active) leave(); };
+I.nearDoor = () => !!(I.ready && !I.active && nearOutsideDoor());
+I.room = () => (I.active ? roomName() : null);
+I.hudEl = () => hud;   // the room-name label, so touch.js can move it clear of the phone buttons
 // debug helpers (used by automated tests with index.html?debug). KEEP .enter() and .doorOutside() working: js/game.js
 // jumpIntoHome() (I key / "Go inside home" button) uses them, plus Interior.ready and .active. KeyI is taken by game.js.
 I.debug = {

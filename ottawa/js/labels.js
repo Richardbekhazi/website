@@ -1,4 +1,4 @@
-// Street Test - labels.js: text sprites and the HOME marker.
+// Street Test - labels.js: text sprites (the HOME marker was removed in R71).
 // Plain script (not a module) so the game still opens by double-clicking index.html.
 // All files share one global scope and must load in the order listed in index.html.
 'use strict';
@@ -87,13 +87,7 @@ if (M.route) {
   const lbl = textSprite('Bergeron Private', { bg: 'rgba(30,110,220,0.95)', fg: '#fff', scale: 0.06 });
   lbl.position.set(dx, y + 9, dz); scene.add(lbl);
 }
-// home marker (not in the public copy, R56)
-if (!M.public) {
-  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 80, 16, 1, true),
-    new THREE.MeshBasicMaterial({ color: 0xffd36b, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide }));
-  beam.position.set(homeInfo.x, homeInfo.h + 40, homeInfo.z); scene.add(beam);
-  const lbl = textSprite('HOME', { bg: 'rgba(255,201,77,0.95)', fg: '#2a1c00', scale: 0.06 });
-  lbl.position.set(homeInfo.x, homeInfo.h + 5, homeInfo.z); scene.add(lbl);
-}
+// home marker: the yellow HOME sign and beam over the home were removed (R71, the owner: "no need to put that");
+// the minimap and big map still mark home in the local copy.
 
 (window.__loadT = window.__loadT || []).push(['labels', Math.round(performance.now())]);   // load timing (see ?debug)

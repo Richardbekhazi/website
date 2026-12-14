@@ -3,7 +3,8 @@
 //  - bottom left: ◀ ▶ steer (on foot / in the house: turn)
 //  - bottom right: GAS and BRAKE (on foot: walk forward / back). Hold them, several fingers at once are fine.
 //  - a row of action buttons: get out / get in / house door, camera, big map, call the car, go inside, sound
-//  - drag a finger on the picture to look around when on foot or inside the house
+//  - drag a finger on the picture to look around when on foot; inside the house also up and down (R71)
+//  - inside the home: 🚪 Go outside from any room, a clean screen with the room name on top, a welcome hint
 //  - big map: tap a street to go there, drag to move, pinch to zoom
 // The buttons press the same keys as a keyboard (arrow keys, E, C, M, Q, I, V), so the game itself is unchanged.
 'use strict';
@@ -54,6 +55,12 @@
     align-items: center; justify-content: center; gap: 2px; padding: 0; touch-action: manipulation; }
   #tActions button b { font-size: 20px; line-height: 1; font-weight: 400; }
   #tActions button:active { background: rgba(255,201,77,.55); }
+  /* inside the home (R71): no map, speed or street sign; the room name sits at the top */
+  body.touch.inHome #mapbox, body.touch.inHome #stats, body.touch.inHome #street, body.touch.inHome #area, body.touch.inHome #dest { display: none !important; }
+  #tHint { position: fixed; z-index: 7; left: 50%; top: 42%; transform: translate(-50%, -50%); color: #fff; background: rgba(15,20,28,.72);
+    border-radius: 14px; padding: 12px 18px; font: 600 15px system-ui, "Segoe UI", sans-serif; text-align: center; pointer-events: none;
+    opacity: 0; transition: opacity .5s; } #tHint.show { opacity: 1; }
+  #tActions button.go { width: auto; padding: 0 12px; background: rgba(30,110,50,.75); border-color: rgba(255,255,255,.55); }
   /* narrow landscape phones: smaller action buttons so they fit between the pedals */
   @media (min-aspect-ratio: 1/1) and (max-width: 720px) { #tActions { gap: 5px; } #tActions button { width: 44px; height: 46px; } #tActions button b { font-size: 17px; } }
   `;
@@ -75,7 +82,7 @@
     return b;
   }
 
-  let acts, bDoor, bCall, bHome, bSound;
+  let acts, bDoor, bCam, bMap, bCall, bHome, bSound, hint, wasInside = false;
   function enable() {
     if (on || !document.body) return; on = true;
     document.body.classList.add('touch');
@@ -84,13 +91,17 @@
     holdButton('tGas', '<span class="ar">▲</span>GAS', ['ArrowUp']);
     holdButton('tBrake', '<span class="ar">▼</span>BRAKE', ['ArrowDown']);
     acts = document.createElement('div'); acts.id = 'tActions';
-    bDoor = action('🚶', 'Get out', () => tap('KeyE'));
-    const bCam = action('🎥', 'Camera', () => tap('KeyC'));
-    const bMap = action('🗺️', 'Map', () => { if (typeof bigMap !== 'undefined') bigMap.toggle(); });
+    bDoor = action('🚶', 'Get out', () => {   // inside the home: leave from any room (R71); otherwise E (get out / in / front door)
+      if (window.Interior && Interior.active && Interior.leaveNow) Interior.leaveNow(); else tap('KeyE');
+    });
+    bCam = action('🎥', 'Camera', () => tap('KeyC'));
+    bMap = action('🗺️', 'Map', () => { if (typeof bigMap !== 'undefined') bigMap.toggle(); });
     bCall = action('📍', 'Call car', () => tap('KeyQ'));
     bHome = action('🏠', 'Inside', () => tap('KeyI'));
     bSound = action('🔇', 'Sound', () => { tap('KeyV'); setTimeout(paint, 80); });
     acts.append(bDoor, bCam, bMap, bCall, bHome, bSound); document.body.appendChild(acts);
+    hint = document.createElement('div'); hint.id = 'tHint'; document.body.appendChild(hint);
+    if (window.Interior) Interior.touch = true;   // INTERIOR hook: no keyboard/mouse hints on phones
     setInterval(paint, 300); paint();
     // big map hint in finger words (keep game.js's hover line, it holds a reference to it)
     const hov = document.getElementById('bigMapHover');
@@ -102,16 +113,26 @@
     }
   }
   const show = (b, v) => { b.style.display = v ? '' : 'none'; };
+  let hintT = 0;
+  function say(text, ms) { hint.innerHTML = text; hint.classList.add('show'); clearTimeout(hintT); hintT = setTimeout(() => hint.classList.remove('show'), ms); }
   function paint() {
-    const inside = window.Interior && Interior.active, car = state.mode === 'car';
-    const lbl = inside ? ['🚪', 'Door'] : car ? ['🚶', 'Get out'] : ['🚗', 'Get in'];
+    const IN = window.Interior, inside = !!(IN && IN.active), car = state.mode === 'car', atDoor = !!(IN && IN.nearDoor && IN.nearDoor());
+    const lbl = inside ? ['🚪', 'Go outside'] : car ? ['🚶', 'Get out'] : atDoor ? ['🏠', 'Go in'] : ['🚗', 'Get in'];
     bDoor.innerHTML = '<b>' + lbl[0] + '</b><span>' + lbl[1] + '</span>';
-    show(bCall, !car && !inside);
-    show(bHome, !inside && window.Interior && Interior.ready);
+    bDoor.classList.toggle('go', inside || atDoor);
+    bCam.innerHTML = inside ? '<b>👁️</b><span>View</span>' : '<b>🎥</b><span>Camera</span>';
+    show(bMap, !inside); show(bCall, !car && !inside);
+    show(bHome, !inside && IN && IN.ready);
     const s = window.__sound && __sound().on;
     bSound.firstChild.textContent = s ? '🔊' : '🔇';
     document.getElementById('tGas').lastChild.textContent = car && !inside ? 'GAS' : 'WALK';
     document.getElementById('tBrake').lastChild.textContent = car && !inside ? 'BRAKE' : 'BACK';
+    // inside the home: a clean screen, room name at the top, and a short welcome hint
+    document.body.classList.toggle('inHome', inside);
+    const hud = IN && IN.hudEl && IN.hudEl();
+    if (hud) Object.assign(hud.style, inside ? { top: 'calc(12px + env(safe-area-inset-top))', bottom: 'auto', fontSize: '16px' } : { top: '', bottom: '28px', fontSize: '' });
+    if (inside && !wasInside) say('Welcome home 🏠<br><small>Drag the picture to look around · ◀ ▶ turn · WALK to move<br>🚪 Go outside works from any room</small>', 4500);
+    wasInside = inside;
   }
 
   // drag on the picture to look around (on foot and inside the house); stop the page from scrolling or zooming
@@ -119,13 +140,15 @@
   const view = document.getElementById('view');
   view.addEventListener('touchstart', e => {
     e.preventDefault();
-    if (e.touches.length === 1) look = { id: e.touches[0].identifier, x: e.touches[0].clientX };
+    if (e.touches.length === 1) look = { id: e.touches[0].identifier, x: e.touches[0].clientX, y: e.touches[0].clientY };
   }, { passive: false });
   view.addEventListener('touchmove', e => {
     e.preventDefault();
     if (!look || state.mode === 'car' && !(window.Interior && Interior.active)) return;
     for (const t of e.changedTouches) if (t.identifier === look.id) {
-      state.walk.heading -= (t.clientX - look.x) * 0.006; look.x = t.clientX;
+      const dx = t.clientX - look.x, dy = t.clientY - look.y; look.x = t.clientX; look.y = t.clientY;
+      if (window.Interior && Interior.active && Interior.look) Interior.look(-dx * 0.006, -dy * 0.005);   // inside: up/down too (R71)
+      else state.walk.heading -= dx * 0.006;
     }
   }, { passive: false });
   view.addEventListener('touchend', () => { look = null; });

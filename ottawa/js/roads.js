@@ -109,6 +109,7 @@ function paintLine(r, x1, z1, x2, z2, y, offset, width, color, dash, gap) {
 // pass 2: geometry
 const jkey = p => Math.round(p[0] * 4) + ',' + Math.round(p[1] * 4), jointUse = new Map();   // how many roads use each point
 for (const r of M.roads) for (const p of r.p) jointUse.set(jkey(p), (jointUse.get(jkey(p)) || 0) + 1);
+const walkLater = [];   // R61 sidewalk corners: footways/paths are drawn after the corners, so they can be trimmed there
 for (const r of M.roads) {
   const isCar = CAR_ROADS.has(r.t), hw = r.w / 2;
   const y = ROAD_Y[r.t] ?? 0.12;
@@ -129,20 +130,17 @@ for (const r of M.roads) {
     continue;
   }
   const B = isCar && r.t !== 'track' ? roadB : walkB;
-  const col = isCar ? new THREE.Color(ASPHALT[r.t] ?? 0x55575a) : new THREE.Color(r.t === 'path' ? 0xb9ae95 : 0xbdbab3);
+  if (B === walkB) { walkLater.push(r); continue; }   // drawn in the footway pass after the rounded corners
+  const col = new THREE.Color(ASPHALT[r.t] ?? 0x55575a);
   let dist = 0;
   for (let i = 0; i < r.p.length - 1; i++) {
     const [x1, z1] = r.p[i], [x2, z2] = r.p[i+1];
     const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz); if (L < 0.01) continue;
     const ux = dx / L, uz = dz / L, nx = -uz * hw, nz = ux * hw;
     const A = [x1+nx, y, z1+nz], Bp = [x1-nx, y, z1-nz], C = [x2-nx, y, z2-nz], D = [x2+nx, y, z2+nz];
-    if (B === roadB) { // asphalt: texture in world coordinates so it tiles seamlessly
-      const W = p => [p[0] / 8, p[2] / 8];
-      quadUp(B, A, Bp, C, D, col, W(A), W(Bp), W(C), W(D));
-    } else {        // sidewalk slabs every 1.5 m
-      const s0 = dist / 1.5, s1 = (dist + L) / 1.5;
-      quadUp(B, A, Bp, C, D, col, [0, s0], [1, s0], [1, s1], [0, s1]);
-    }
+    // asphalt: texture in world coordinates so it tiles seamlessly (sidewalks: see the footway pass below)
+    const W = p => [p[0] / 8, p[2] / 8];
+    quadUp(B, A, Bp, C, D, col, W(A), W(Bp), W(C), W(D));
     dist += L;
 
     // curbs on both sides, cut where another road joins
@@ -187,16 +185,14 @@ for (const r of M.roads) {
       const n1x = -(cz - az) / L1 * hw, n1z = (cx - ax) / L1 * hw, n2x = -(bz - cz) / L2 * hw, n2z = (bx - cx) / L2 * hw;
       for (const sg of [1, -1]) {
         const P1 = [cx, y, cz], P2 = [cx + n1x * sg, y, cz + n1z * sg], P3 = [cx + n2x * sg, y, cz + n2z * sg];
-        if (B === roadB) pushTri(B, P1, P2, P3, [0,1,0], col, [P1[0]/8, P1[2]/8], [P2[0]/8, P2[2]/8], [P3[0]/8, P3[2]/8]);
-        else pushTri(B, P1, P2, P3, [0,1,0], col);
+        pushTri(B, P1, P2, P3, [0,1,0], col, [P1[0]/8, P1[2]/8], [P2[0]/8, P2[2]/8], [P3[0]/8, P3[2]/8]);
       }
       continue;
     }
     for (let k = 0; k < N; k++) {
       const a1 = k / N * Math.PI * 2, a2 = (k + 1) / N * Math.PI * 2;
       const P1 = [cx, y, cz], P2 = [cx + Math.cos(a1)*hw, y, cz + Math.sin(a1)*hw], P3 = [cx + Math.cos(a2)*hw, y, cz + Math.sin(a2)*hw];
-      if (B === roadB) pushTri(B, P1, P2, P3, [0,1,0], col, [P1[0]/8, P1[2]/8], [P2[0]/8, P2[2]/8], [P3[0]/8, P3[2]/8]);
-      else pushTri(B, P1, P2, P3, [0,1,0], col);
+      pushTri(B, P1, P2, P3, [0,1,0], col, [P1[0]/8, P1[2]/8], [P2[0]/8, P2[2]/8], [P3[0]/8, P3[2]/8]);
     }
   }
 }
@@ -206,6 +202,22 @@ for (const r of M.roads) {
 // stuck into that corner are dropped. Radius 6 m on local streets, 9 m when both streets are arterials.
 // INFERRED: typical City of Ottawa corner radii; not measured per corner.
 const cornerAt = []; let cornerFillets = 0; window.__corners = () => [cornerFillets, cornerAt];   // for testing
+// R61 sidewalk corners: footway pieces bucketed in 20 m cells, so each corner only looks at the few next to it
+const walkCell = new Map(), wck = (x, z) => Math.floor(x / 20) + ',' + Math.floor(z / 20);
+const walkCol = r => new THREE.Color(r.t === 'path' ? 0xb9ae95 : 0xbdbab3);
+for (const r of walkLater) {
+  if (r.t === 'track' || r.t === 'steps') continue;
+  for (let i = 0; i < r.p.length - 1; i++) {
+    const [x1, z1] = r.p[i], [x2, z2] = r.p[i + 1], L = Math.hypot(x2 - x1, z2 - z1); if (L < 0.01) continue;
+    const sg = { x1, z1, ux: (x2 - x1) / L, uz: (z2 - z1) / L, L, r };
+    for (let gx = Math.floor(Math.min(x1, x2) / 20); gx <= Math.floor(Math.max(x1, x2) / 20); gx++)
+      for (let gz = Math.floor(Math.min(z1, z2) / 20); gz <= Math.floor(Math.max(z1, z2) / 20); gz++) {
+        const k = gx + ',' + gz; if (!walkCell.has(k)) walkCell.set(k, []); walkCell.get(k).push(sg);
+      }
+  }
+}
+const walkCut = new Map();   // 20 m cell -> corner areas where the straight sidewalk is replaced by the curved band
+let walkBands = 0;
 {
   const arms = new Map();   // junction key -> { p, arms: [{ dx, dz, hw, t, y }] }
   const curbUse = new Map();   // like jointUse, but counting only curbed streets (footpaths and crosswalks don't make a corner)
@@ -225,6 +237,26 @@ const cornerAt = []; let cornerFillets = 0; window.__corners = () => [cornerFill
         arms.get(k).arms.push({ dx: dx / L, dz: dz / L, hw: r.w / 2, t: r.t, y: ROAD_Y[r.t] ?? 0.12, len });
       }
     });
+  }
+  // the footway running along one arm of a corner, found on two cross-lines just past the tangent point:
+  // { o: its centre's distance behind the road edge, w, y, r }, or null. u = arm direction, (nx, nz) = toward the corner.
+  function armWalk(p, u, nx, nz, t0, hw, R) {
+    let best = null;
+    // first right at the tangent line (where the footway pass cuts the footway), allowing a footway that already bends toward the
+    // corner (within ~45 degrees of the street); failing that 3 m further along, where it must run with the street
+    for (const [s, par] of [[t0 + 0.3, 0.7], [t0 + 3, 0.92]]) {
+      if (best) break;
+      const qx = p[0] + u.dx * s + nx * hw, qz = p[1] + u.dz * s + nz * hw;   // road edge point; the cross-line runs inward
+      const near = new Set([...(walkCell.get(wck(qx, qz)) || []), ...(walkCell.get(wck(qx + nx * R, qz + nz * R)) || [])]);
+      for (const sg of near) {
+        if (Math.abs(sg.ux * u.dx + sg.uz * u.dz) < par) continue;   // not running along the street
+        const det = sg.ux * nz - nx * sg.uz; if (Math.abs(det) < 1e-6) continue;
+        const dx = sg.x1 - qx, dz = sg.z1 - qz, o = (sg.ux * dz - dx * sg.uz) / det, t = (nx * dz - nz * dx) / det;
+        if (t < 0 || t > sg.L || o < -1 || o > R - 0.3) continue;   // off the piece, on the road, or behind the corner radius
+        if (!best || o < best.o) best = { o, w: sg.r.w, y: ROAD_Y[sg.r.t] ?? 0.12, r: sg.r };
+      }
+    }
+    return best;
   }
   const asph = new THREE.Color(0x55575a), cut = [];
   for (const { p, arms: A } of arms.values()) {
@@ -260,6 +292,37 @@ const cornerAt = []; let cornerFillets = 0; window.__corners = () => [cornerFill
       const gx = (tA[0] + E[0] + tB[0]) / 3, gz = (tA[1] + E[1] + tB[1]) / 3;
       cut.push([tA, E, tB].map(v => [gx + (v[0] - gx) * 1.15, gz + (v[1] - gz) * 1.15]));
       cornerFillets++; cornerAt.push(E);
+      // sidewalk band (R61 sidewalk corners): if a footway runs along an arm just past the tangent point, the sidewalk
+      // follows the curb arc as a curved band, at the same distance behind the curb and the same width as on each arm
+      // (blending between the two arms). Only one arm with a sidewalk: the band wraps to the middle of the arc, where a
+      // single diagonal curb ramp would be. The straight footway inside the corner is trimmed in the footway pass below.
+      const wa = armWalk(p, a, -a.dz, a.dx, tA[2], a.hw, R), wb = armWalk(p, b, b.dz, -b.dx, tB[2], b.hw, R);
+      E.walk = [wa && +wa.o.toFixed(2), wb && +wb.o.toFixed(2), R];   // for testing (__corners)
+      if (!wa && !wb) continue;
+      // one arm only: the band also swings in to the curb by the middle of the arc, so it ends at the ramp, not in the grass
+      const one = wa || wb, ramp = { o: Math.min(one.o, one.w / 2 + 0.15), w: one.w };
+      const S0 = wa || ramp, S1 = wb || ramp, k0 = wa ? 0 : N / 2, k1 = wb ? N : N / 2, col = walkCol(one.r), wy = one.y;
+      let prev = null, v = 0;
+      for (let k = k0; k <= k1; k++) {
+        const g = a0 + sweep * k / N, f = (k - k0) / (k1 - k0), o = S0.o + (S1.o - S0.o) * f, w = S0.w + (S1.w - S0.w) * f;
+        const rI = Math.max(0, R - o - w / 2), rO = Math.min(R, R - o + w / 2), cg = Math.cos(g), sg = Math.sin(g);
+        const I = [C[0] + cg * rI, wy, C[1] + sg * rI], O = [C[0] + cg * rO, wy, C[1] + sg * rO];
+        if (prev) {
+          v += (rI + rO) / 2 * Math.abs(sweep) / N / 1.5;   // slab joints every 1.5 m, measured along the middle of the band
+          quadUp(walkB, prev.I, prev.O, O, I, col, [0, prev.v], [1, prev.v], [1, v], [0, v]);
+        }
+        prev = { I, O, v };
+      }
+      // the corner area whose straight footway pieces the band replaces: kite C - tA - E - tB, its road-side edges
+      // pushed 1.2 m into the road so footway pieces lying on the road edge are caught too
+      const nA = [-a.dz, a.dx], nB = [b.dz, -b.dx], eO = 1.2;
+      const kite = [[C[0], C[1]], [tA[0] - nA[0] * eO, tA[1] - nA[1] * eO], L((b.hw - eO) / sn, (a.hw - eO) / sn), [tB[0] - nB[0] * eO, tB[1] - nB[1] * eO]];
+      const xs = kite.map(q => q[0]), zs = kite.map(q => q[1]);
+      for (let gx = Math.floor(Math.min(...xs) / 20); gx <= Math.floor(Math.max(...xs) / 20); gx++)
+        for (let gz = Math.floor(Math.min(...zs) / 20); gz <= Math.floor(Math.max(...zs) / 20); gz++) {
+          const k = gx + ',' + gz; if (!walkCut.has(k)) walkCut.set(k, []); walkCut.get(k).push(kite);
+        }
+      walkBands++;
     }
   }
   // drop straight curb pieces whose middle lies in a corner that is now rounded (between the tangent points and E)
@@ -282,6 +345,72 @@ const cornerAt = []; let cornerFillets = 0; window.__corners = () => [cornerFill
   curbPieces.length = 0; for (const c of keep) curbPieces.push(c);
 }
 (window.__loadT = window.__loadT || []).push(['roads:corners', Math.round(performance.now())]);   // section timing (?debug)
+// footways, paths and tracks (moved out of pass 2 for R61 sidewalk corners): slabs every 1.5 m, with the parts that lie
+// inside a corner now covered by a curved sidewalk band cut away
+function walkKites(x1, z1, x2, z2) {
+  const out = new Set();
+  for (let gx = Math.floor(Math.min(x1, x2) / 20); gx <= Math.floor(Math.max(x1, x2) / 20); gx++)
+    for (let gz = Math.floor(Math.min(z1, z2) / 20); gz <= Math.floor(Math.max(z1, z2) / 20); gz++)
+      for (const q of walkCut.get(gx + ',' + gz) || []) out.add(q);
+  return out;
+}
+// the part [t0, t1] (0..1) of segment P1-P2 inside a convex polygon, or null (Cyrus-Beck clipping)
+function clipConvex(x1, z1, x2, z2, poly) {
+  let area = 0; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length]; area += a[0] * b[1] - b[0] * a[1]; }
+  const sgn = area > 0 ? 1 : -1, dx = x2 - x1, dz = z2 - z1;
+  let t0 = 0, t1 = 1;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i], b = poly[(i + 1) % poly.length], ex = b[0] - a[0], ez = b[1] - a[1];
+    // inside means sgn * cross(edge, point - a) >= 0
+    const f0 = sgn * (ex * (z1 - a[1]) - ez * (x1 - a[0])), fd = sgn * (ex * dz - ez * dx);
+    if (Math.abs(fd) < 1e-9) { if (f0 < 0) return null; continue; }
+    const t = -f0 / fd;
+    if (fd > 0) t0 = Math.max(t0, t); else t1 = Math.min(t1, t);
+    if (t0 >= t1) return null;
+  }
+  return [t0, t1];
+}
+for (const r of walkLater) {
+  const hw = r.w / 2, y = ROAD_Y[r.t] ?? 0.12, col = r.t === 'track' ? new THREE.Color(ASPHALT.track) : walkCol(r);
+  let dist = 0;
+  for (let i = 0; i < r.p.length - 1; i++) {
+    const [x1, z1] = r.p[i], [x2, z2] = r.p[i+1];
+    const dx = x2 - x1, dz = z2 - z1, L = Math.hypot(dx, dz); if (L < 0.01) continue;
+    const ux = dx / L, uz = dz / L, nx = -uz * hw, nz = ux * hw;
+    let keep = [[0, 1]];   // parts of the segment still drawn, cut where a corner band replaces them
+    for (const kite of walkCut.size ? walkKites(x1, z1, x2, z2) : []) {
+      const c = clipConvex(x1, z1, x2, z2, kite); if (!c) continue;
+      const nk = [];
+      for (const [s, e] of keep) { if (c[0] > s) nk.push([s, Math.min(e, c[0])]); if (c[1] < e) nk.push([Math.max(s, c[1]), e]); }
+      keep = nk.filter(([s, e]) => (e - s) * L > 0.05);
+    }
+    for (const [s, e] of keep) {
+      const ax = x1 + dx * s, az = z1 + dz * s, bx = x1 + dx * e, bz = z1 + dz * e;
+      const A = [ax+nx, y, az+nz], Bp = [ax-nx, y, az-nz], C = [bx-nx, y, bz-nz], D = [bx+nx, y, bz+nz];
+      const s0 = (dist + s * L) / 1.5, s1 = (dist + e * L) / 1.5;
+      quadUp(walkB, A, Bp, C, D, col, [0, s0], [1, s0], [1, s1], [0, s1]);
+    }
+    dist += L;
+  }
+  // round joints so corners don't show gaps (none inside a corner that has a sidewalk band)
+  for (let i = 0; i < r.p.length; i++) {
+    const [cx, cz] = r.p[i], N = 12;
+    if (walkCut.size && [...walkKites(cx, cz, cx, cz)].some(q => pointInPoly(cx, cz, q))) continue;
+    // speed (R52): a bend in the middle of a path only needs the two small wedges between its pieces
+    if (i > 0 && i < r.p.length - 1 && (jointUse.get(jkey(r.p[i])) || 0) < 2) {
+      const [ax, az] = r.p[i - 1], [bx, bz] = r.p[i + 1], L1 = Math.hypot(cx - ax, cz - az) || 1, L2 = Math.hypot(bx - cx, bz - cz) || 1;
+      const n1x = -(cz - az) / L1 * hw, n1z = (cx - ax) / L1 * hw, n2x = -(bz - cz) / L2 * hw, n2z = (bx - cx) / L2 * hw;
+      for (const sg of [1, -1]) pushTri(walkB, [cx, y, cz], [cx + n1x * sg, y, cz + n1z * sg], [cx + n2x * sg, y, cz + n2z * sg], [0,1,0], col);
+      continue;
+    }
+    for (let k = 0; k < N; k++) {
+      const a1 = k / N * Math.PI * 2, a2 = (k + 1) / N * Math.PI * 2;
+      pushTri(walkB, [cx, y, cz], [cx + Math.cos(a1)*hw, y, cz + Math.sin(a1)*hw], [cx + Math.cos(a2)*hw, y, cz + Math.sin(a2)*hw], [0,1,0], col);
+    }
+  }
+}
+window.__walkBands = () => walkBands;   // for testing: corners that got a curved sidewalk band
+(window.__loadT = window.__loadT || []).push(['roads:walks', Math.round(performance.now())]);   // section timing (?debug)
 finish(roadB, new THREE.MeshLambertMaterial({ vertexColors: true, map: texAsphalt, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -8 }), { drape: true });
 finish(walkB, new THREE.MeshLambertMaterial({ vertexColors: true, map: texConcrete, polygonOffset: true, polygonOffsetFactor: -1.5, polygonOffsetUnits: -6 }), { drape: true });
 finish(lineB, flatMat(3), { drape: true });

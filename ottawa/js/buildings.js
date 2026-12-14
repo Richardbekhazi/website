@@ -355,19 +355,26 @@ function addEntrance(front, kind, hsh, style, unitIdx) {
   wallPanel(plainB, p, dir, n, gAt, garageW + 0.3, 0, 2.45, trim);
   wallPanel(garageB, p, dir, n, gAt, garageW, 0, 2.2, style.garage, 0.06, 1);
   if (style.num) addPlaque(p, dir, n, gAt, 2.55, style.num);   // number plaque above the garage
+  driveway(front, gAt, garageW);
+}
+// asphalt driveway from the garage at distance gAt along the front to the road (asphalt is the norm in Ottawa suburbs)
+function driveway(front, gAt, garageW) {
+  const { p, q, n, L, r } = front, dir = [(q[0]-p[0]) / L, (q[1]-p[1]) / L];
   const gx = p[0] + dir[0]*gAt, gz = p[1] + dir[1]*gAt;
   const toRoad = (r.x - gx) * n[0] + (r.z - gz) * n[2] - r.w / 2 + 0.3;
   if (toRoad > 1 && toRoad < 30) {
     const w = garageW / 2 + 0.25, e = toRoad;
     const quad = [[gx - dir[0]*w, gz - dir[1]*w], [gx + dir[0]*w, gz + dir[1]*w],
       [gx + dir[0]*w + n[0]*e, gz + dir[1]*w + n[2]*e], [gx - dir[0]*w + n[0]*e, gz - dir[1]*w + n[2]*e]];
-    flatQuad(drivewayB, ...quad, 0.085, new THREE.Color(0x4b4d51));   // asphalt driveways are the norm in Ottawa suburbs
+    flatQuad(drivewayB, ...quad, 0.085, new THREE.Color(0x4b4d51));
     blockedAreas.push(quad); drivewayQuads.push(quad);
   }
 }
 
 // group attached units into rows (attached townhomes share corner points in the map data)
 const rowOf = new Map();
+const unitNbrs = new Map();   // building index -> indexes of the units it shares a wall with (R69)
+const unitPos = new Map();    // building index -> place along its row, counted from one end unit (R69)
 {
   const parent = M.buildings.map((_, i) => i);
   const find = i => parent[i] === i ? i : (parent[i] = find(parent[i]));
@@ -380,6 +387,21 @@ const rowOf = new Map();
   });
   const order = new Map();
   M.buildings.forEach((b, i) => { const r = find(i); if (!order.has(r)) order.set(r, 0); rowOf.set(i, { row: r, idx: order.get(r) }); order.set(r, order.get(r) + 1); });
+  // R69: which units share a wall (2+ shared corner points): 1 neighbour = end unit, 2 = middle unit
+  const seen = new Map();
+  M.buildings.forEach((b, i) => {
+    for (const p of b.p) { const k = Math.round(p[0] * 5) + ',' + Math.round(p[1] * 5); if (!seen.has(k)) seen.set(k, []); const l = seen.get(k); if (!l.includes(i)) l.push(i); }
+  });
+  const pairs = new Map();
+  for (const l of seen.values()) for (const a of l) for (const c of l) if (a < c) { const k = a + ',' + c; pairs.set(k, (pairs.get(k) || 0) + 1); }
+  for (const [k, cnt] of pairs) if (cnt >= 2) { const [a, c] = k.split(',').map(Number);
+    if (!unitNbrs.has(a)) unitNbrs.set(a, []); if (!unitNbrs.has(c)) unitNbrs.set(c, []); unitNbrs.get(a).push(c); unitNbrs.get(c).push(a); }
+  // walk each row from one end unit to the other: position along the row (garages pair up by alternating, R69)
+  for (const [i, nb] of unitNbrs) {
+    if (nb.length !== 1 || unitPos.has(i)) continue;
+    let prev = -1, cur = i, k = 0;
+    while (cur >= 0 && !unitPos.has(cur)) { unitPos.set(cur, k++); const nx = (unitNbrs.get(cur) || []).find(j => j !== prev && !unitPos.has(j)); prev = cur; cur = nx === undefined ? -1 : nx; }
+  }
 }
 function rowStyle(row) {
   const h = hashStr('row' + row);
@@ -417,6 +439,11 @@ function shopSign(front, name, y, bg = '#1d2a36', fg = '#ffffff', h = 0.8) {
   sign.rotation.y = Math.atan2(n[0], n[2]);
   scene.add(sign);
 }
+// R69: houses drawn from Blender models (js/models.js, data/models.js). For a style that has a model kit, a fitting
+// unit is not built here: its spot is recorded in modelSlots, and only its collision walls and driveway are added.
+// The home stays hand-built (the interior session's shell depends on it). ?nomodels turns models off to compare.
+const modelSlots = [];
+const MODEL_ON = !!window.MODEL_KITS && !/[?&]nomodels/.test(location.search);
 const canopies = [];   // OSM building=roof (gas station canopies, carports): drawn open on posts by js/plazas.js (R59)
 M.buildings.forEach((b, bi) => {
   if (b.am === 'shelter') return;   // open park shelters are drawn by js/parks.js
@@ -489,12 +516,47 @@ M.buildings.forEach((b, bi) => {
   if (style.kind === 'farmhouse' && front && roof === 'pitched' && front.L >= 5.2 && front.L < 9) {
     const { p, q, n, L } = front, dir = [(q[0] - p[0]) / L, (q[1] - p[1]) / L];
     let atStart = idx % 2 === 0;
-    // the home: garage on the LEFT as seen from the street (user confirmed)
+    // R69: neighbours are mirrored, so along a row the garage side alternates (garages pair up, doors pair up). The home's
+    // row is anchored on the home: garage on the LEFT as seen from the street (user confirmed).
+    const rightward = dir[0] * n[2] - dir[1] * n[0] > 0;   // does the front edge run to the right, seen from the street?
+    if (unitPos.has(bi)) {
+      const homeI = M.buildings.findIndex(h => h.home), phase = homeI >= 0 && rowOf.get(homeI).row === row && unitPos.has(homeI) ? unitPos.get(homeI) % 2 : 0;
+      const garageLeft = (unitPos.get(bi) + phase) % 2 === 0;
+      atStart = garageLeft === rightward;
+    }
     if (b.home) atStart = !(dir[0] * -n[2] + dir[1] * n[0] > 0);
     const R = 2.0, bw = Math.min(L * 0.5, 3.4);
     const sh = v => [v[0] - n[0] * R, v[1] - n[2] * R];
     rec = { R, bw, atStart, p, q, n, L, dir, pR: sh(p), qR: sh(q) };
     style.garageAtStart = atStart; style.recess = R; style.bumpW = bw;
+  }
+  if (rec && MODEL_ON && MODEL_KITS[style.kind] && !b.home && (unitNbrs.get(bi) || []).length) {
+    const nb = unitNbrs.get(bi), { p, n, L, dir } = rec;
+    let a0 = Infinity, a1 = -Infinity;   // depth of the unit, measured inward from the front line
+    for (const v of poly) { const t = (v[0] - p[0]) * n[0] + (v[1] - p[1]) * n[2]; a0 = Math.min(a0, t); a1 = Math.max(a1, t); }
+    const mid = (a0 + a1) / 2, ends = nb.filter(j => (unitNbrs.get(j) || []).length === 1);
+    const firstEnd = (() => { let m = Infinity; const stack = [bi], vis = new Set([bi]);   // lowest-numbered end unit of this row
+      while (stack.length) { const i = stack.pop(); if ((unitNbrs.get(i) || []).length === 1) m = Math.min(m, i);
+        for (const j of unitNbrs.get(i) || []) if (!vis.has(j)) { vis.add(j); stack.push(j); } } return m; })();
+    const type = nb.length === 1 ? 'unit_end' : ends.includes(firstEnd) ? 'unit_recessed' : 'unit_standard';
+    const rightward = dir[0] * n[2] - dir[1] * n[0] > 0;   // front edge runs to the right, seen from the street
+    let garageLeft = rec.atStart === rightward, mirror = null;
+    const sx = p[0] + dir[0] * L / 2 + n[0] * mid, sz = p[1] + dir[1] * L / 2 + n[2] * mid;
+    if (type === 'unit_end') {   // the end unit's open gable side must face away from its neighbour, so it decides the mirroring
+      const nbP = ring(M.buildings[nb[0]].p), ncx = nbP.reduce((a, v) => a + v[0], 0) / nbP.length, ncz = nbP.reduce((a, v) => a + v[1], 0) / nbP.length;
+      const exposedLeft = (ncx - sx) * n[2] - (ncz - sz) * n[0] > 0;   // neighbour on the right -> open side on the left
+      const kit = MODEL_KITS[style.kind];
+      mirror = exposedLeft !== ((kit.endExposed || 'left') === 'left');
+      garageLeft = ((kit.garage || 'left') === 'left') !== mirror;
+      rec.atStart = garageLeft === rightward;
+    }
+    modelSlots.push({ kind: style.kind, type, bi, x: sx, z: sz, y: floorY - 0.12, nx: n[0], nz: n[2], w: L, d: a1 - a0, garageLeft, mirror, row });
+    for (let k = 0; k < poly.length; k++) { const a = poly[k], c = poly[(k + 1) % poly.length];
+      gridAdd({ kind: 'wall', x1: a[0], z1: a[1], x2: c[0], z2: c[1] }, Math.min(a[0], c[0]), Math.min(a[1], c[1]), Math.max(a[0], c[0]), Math.max(a[1], c[1])); }
+    const bb = poly.reduce((a, v) => [Math.min(a[0], v[0]), Math.min(a[1], v[1]), Math.max(a[2], v[0]), Math.max(a[3], v[1])], [Infinity, Infinity, -Infinity, -Infinity]);
+    gridAdd({ kind: 'bld', poly }, bb[0], bb[1], bb[2], bb[3]);
+    driveway(front, rec.atStart ? rec.bw / 2 : L - rec.bw / 2, 2.6);
+    return;
   }
   const roofPoly = rec ? poly.map((v, k) => (k === front.i || k === (front.i + 1) % poly.length) ? [v[0] - rec.n[0] * rec.R, v[1] - rec.n[2] * rec.R] : v) : poly;
   // roof box and front gable decided before the walls, so the wall under the gable can match it
