@@ -5,6 +5,10 @@
 
 // ---------- street furniture (real positions mapped in OpenStreetMap) ----------
 buildCurbs();
+// R72: props that js/models.js can swap for ChatGPT's Blender props (data/models.js, kit "props"). Each entry lists where
+// the game put that prop; the game's own version is drawn first and is replaced once the kit has loaded.
+//   instanced: { inst: [meshes], at: [[x, y, z, yaw, gridItem]] }     grouped: { groups: [THREE.Group] }
+const propSlots = {};
 (window.__loadT = window.__loadT || []).push(['furn:curbs', Math.round(performance.now())]);   // section timing (?debug)
 const signalMats = { A: {}, B: {} };
 {
@@ -33,13 +37,16 @@ const signalMats = { A: {}, B: {} };
   };
   const spots = [], lanterns = [];
   for (const s of allSpots) (isLantern(s[0], s[1]) ? lanterns : spots).push(s);
-  const plant = (list, parts) => {
+  const plant = (list, parts, tag) => {
     const meshes = parts.map(([g, mat]) => new THREE.InstancedMesh(g, mat, list.length));
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), ps = new THREE.Vector3();
+    const slot = tag ? (propSlots[tag] = { inst: meshes, at: [] }) : null;
     list.forEach(([x, z, dx, dz], i) => {
       q.setFromAxisAngle(UP, Math.atan2(-dz, dx)); ps.set(x, heightAt(x, z), z); m.compose(ps, q, one);
       for (const im of meshes) im.setMatrixAt(i, m);
-      gridAdd({ kind: 'tree', x, z, r: 0.15, fall: { parts: meshes.map(im => [im, i, m.clone()]), base: ps.clone() } }, x - 1, z - 1, x + 1, z + 1);
+      const item = { kind: 'tree', x, z, r: 0.15, fall: { parts: meshes.map(im => [im, i, m.clone()]), base: ps.clone() } };
+      gridAdd(item, x - 1, z - 1, x + 1, z + 1);
+      if (slot) slot.at.push([x, ps.y, z, Math.atan2(dx, dz), item]);   // yaw that turns local +z toward the road
     });
     for (const im of meshes) { im.castShadow = true; scene.add(im); }
   };
@@ -48,7 +55,7 @@ const signalMats = { A: {}, B: {} };
   const armG = new THREE.BoxGeometry(0.9, 0.06, 0.06); armG.translate(0.45, 7.85, 0);
   const headG = new THREE.CylinderGeometry(0.16, 0.2, 0.12, 12); headG.translate(0.9, 7.82, 0);
   const lampMetal = new THREE.MeshLambertMaterial({ color: 0x8b8f93 });
-  plant(spots, [[poleG, lampMetal], [armG, lampMetal], [headG, new THREE.MeshLambertMaterial({ color: 0x55585c, emissive: 0x222222 })]]);
+  plant(spots, [[poleG, lampMetal], [armG, lampMetal], [headG, new THREE.MeshLambertMaterial({ color: 0x55585c, emissive: 0x222222 })]], 'streetlight');
   // black lantern post: wider base, 5.6 m pole, a half-circle "shepherd's crook" arm, a hanging six-sided lantern
   const LH = 5.6, LR = 0.45, black = new THREE.MeshLambertMaterial({ color: 0x1c1d1f });
   const lBaseG = new THREE.CylinderGeometry(0.15, 0.21, 0.9, 8); lBaseG.translate(0, 0.45, 0);
@@ -234,7 +241,7 @@ const signalMats = { A: {}, B: {} };
     const pad = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 1.6), new THREE.MeshLambertMaterial({ color: 0xc9c7c0 })); pad.position.y = 0.06; g.add(pad);
     const box = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.55, 0.65), mailMat); box.position.y = 1.1; g.add(box);
     const legs = new THREE.Mesh(new THREE.BoxGeometry(1.3, 0.2, 0.5), metal); legs.position.y = 0.22; g.add(legs);
-    place(g, x, z, yawTo(dx, dz), 0.8);
+    place(g, x, z, yawTo(dx, dz), 0.8); (propSlots.mailbox = propSlots.mailbox || { groups: [] }).groups.push(g);
   }
   // bus stops: pole and stop flag
   const busTex = canvasTex(64, 96, g => { g.fillStyle = '#fff'; g.fillRect(0, 0, 64, 96); g.fillStyle = '#c8102e'; g.fillRect(0, 0, 64, 30);
@@ -244,7 +251,7 @@ const signalMats = { A: {}, B: {} };
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 3, 6), metal); post.position.y = 1.5; g.add(post);
     const flag = new THREE.Mesh(new THREE.PlaneGeometry(0.45, 0.68), new THREE.MeshLambertMaterial({ map: busTex, side: THREE.DoubleSide }));
     flag.position.set(0.24, 2.6, 0); flag.rotation.y = Math.PI / 2; g.add(flag);
-    place(g, x, z, yawTo(dx, dz));
+    place(g, x, z, yawTo(dx, dz)); (propSlots.bus = propSlots.bus || { groups: [] }).groups.push(g);
   }
   // businesses mapped as a point outside any building: a small roadside pylon sign with the name (no logos)
   for (const [x, z, name] of (F.pylons || [])) {
@@ -413,13 +420,16 @@ const signalMats = { A: {}, B: {} };
         }
       }
     }
-    const inst = (list, parts, r, solid) => {
+    const inst = (list, parts, r, solid, tag) => {
       const ims = parts.map(([g, mt]) => new THREE.InstancedMesh(g, mt, list.length));
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), one = new THREE.Vector3(1, 1, 1), ps = new THREE.Vector3();
+      const slot = tag ? (propSlots[tag] = { inst: ims, at: [] }) : null;
       list.forEach(([x, z, yaw], i) => {
         q.setFromAxisAngle(UP, yaw); ps.set(x, heightAt(x, z), z); m.compose(ps, q, one);
         for (const im of ims) im.setMatrixAt(i, m);
-        gridAdd({ kind: 'tree', x, z, r, fall: solid ? null : { parts: ims.map(im => [im, i, m.clone()]), base: ps.clone() } }, x - 1, z - 1, x + 1, z + 1);
+        const item = { kind: 'tree', x, z, r, fall: solid ? null : { parts: ims.map(im => [im, i, m.clone()]), base: ps.clone() } };
+        gridAdd(item, x - 1, z - 1, x + 1, z + 1);
+        if (slot) slot.at.push([x, ps.y, z, yaw, item]);
       });
       for (const im of ims) { im.castShadow = true; scene.add(im); }
     };
@@ -429,11 +439,11 @@ const signalMats = { A: {}, B: {} };
     const hNut = new THREE.CylinderGeometry(0.035, 0.035, 0.08, 5); hNut.translate(0, 0.79, 0);
     const hSide = new THREE.CylinderGeometry(0.055, 0.055, 0.46, 8); hSide.rotateZ(Math.PI / 2); hSide.translate(0, 0.45, 0);
     const hFront = new THREE.CylinderGeometry(0.07, 0.07, 0.2, 8); hFront.rotateX(Math.PI / 2); hFront.translate(0, 0.42, 0.14);
-    inst(hyd, [[hBody, red], [hTop, yellow], [hNut, yellow], [hSide, yellow], [hFront, yellow]], 0.18, false);
+    inst(hyd, [[hBody, red], [hTop, yellow], [hNut, yellow], [hSide, yellow], [hFront, yellow]], 0.18, false, 'hydrant');
     const green = new THREE.MeshLambertMaterial({ color: 0x4f6b4a }), pad = new THREE.MeshLambertMaterial({ color: 0xa9a7a1 });
     const tBox = new THREE.BoxGeometry(1.15, 1.0, 0.95); tBox.translate(0, 0.62, 0);
     const tPad = new THREE.BoxGeometry(1.45, 0.12, 1.25); tPad.translate(0, 0.06, 0);
-    inst(trf, [[tBox, green], [tPad, pad]], 0.7, true);
+    inst(trf, [[tBox, green], [tPad, pad]], 0.7, true, 'transformer');
     window.__streetBits = { hydrants: hyd.length, transformers: trf.length, hydAt: hyd.slice(0, 3) };   // for testing
   }
   (window.__loadT = window.__loadT || []).push(['furn:towers', Math.round(performance.now())]);   // section timing (?debug)
@@ -488,7 +498,7 @@ const signalMats = { A: {}, B: {} };
   for (const [x, z] of F.cabinets) {
     const [dx, dz] = facing(x, z), g = new THREE.Group();
     const b = new THREE.Mesh(new THREE.BoxGeometry(1.0, 1.3, 0.55), new THREE.MeshLambertMaterial({ color: 0x6f7a6a })); b.position.y = 0.65; g.add(b);
-    place(g, x, z, yawTo(dx, dz), 0.5);
+    place(g, x, z, yawTo(dx, dz), 0.5); (propSlots.cabinet = propSlots.cabinet || { groups: [] }).groups.push(g);
   }
 }
 // traffic light cycle: one direction green 18 s, yellow 3 s, all red 2 s, then the other direction

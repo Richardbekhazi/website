@@ -9,7 +9,7 @@
 'use strict';
 const modelStats = { kits: 0, types: 0, placed: 0, near: 0, far: 0, ready: false };
 (function () {
-  if (typeof modelSlots === 'undefined' || !window.MODEL_KITS || !modelSlots.length || !THREE.GLTFLoader) return;
+  if (typeof modelSlots === 'undefined' || !window.MODEL_KITS || !THREE.GLTFLoader) return;
   const NEAR = 140;   // metres: closer than this, the detailed LOD0; farther, LOD1
   const groups = [];  // { slots, lod: [{ meshes: [InstancedMesh], mirror: [InstancedMesh] }], w, d }
 
@@ -81,6 +81,56 @@ const modelStats = { kits: 0, types: 0, placed: 0, near: 0, far: 0, ready: false
     }
   }
 
+  // R72: street props kit (ChatGPT task 02). The game drew its own props first (js/furniture.js -> propSlots); swap them.
+  // kit object -> [propSlots key, extra turn]. The cobra-head arm points forward-right in the kit (local 0.56, 0, 0.83),
+  // so it is turned back by that angle to reach over the road.
+  const PROPS = { streetlight: ['streetlight_cobra', Math.atan2(0.56, 0.82849)], hydrant: ['fire_hydrant', 0], transformer: ['pad_transformer', 0],
+    mailbox: ['community_mailbox', 0], bus: ['bus_stop', 0], cabinet: ['telecom_cabinet', 0] };
+  // how far away each kind of prop is still drawn (metres); small ones vanish sooner. Fog ends about 900 m.
+  const PROP_FAR = { streetlight: 650, hydrant: 200, transformer: 260 }, propCells = [];
+  function propRefresh() {
+    const x = camera.position.x, z = camera.position.z;
+    for (const c of propCells) c.im.visible = Math.hypot(c.x - x, c.z - z) < c.far + 106;
+  }
+  function addProps(gltf) {
+    if (typeof propSlots === 'undefined') return;
+    gltf.scene.updateMatrixWorld(true);
+    const byName = {};
+    gltf.scene.traverse(o => {
+      if (!o.isMesh) return;
+      let a = o; while (a && !/_LOD0$/.test(a.name || '')) a = a.parent;
+      const name = (a ? a.name : o.name).replace(/_LOD0$/, ''), geo = o.geometry.clone(); geo.applyMatrix4(o.matrixWorld);
+      for (const mt of [].concat(o.material)) if (mt.map) { mt.map.encoding = THREE.LinearEncoding; mt.map.needsUpdate = true; }
+      byName[name] = { geo, mat: o.material };
+    });
+    const M4 = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), ONE = new THREE.Vector3(1, 1, 1), UPV = new THREE.Vector3(0, 1, 0);
+    for (const key in PROPS) {
+      const slot = propSlots[key], part = byName[PROPS[key][0]], turn = PROPS[key][1];
+      if (!slot || !part) continue;
+      if (slot.inst) {   // instanced props, split into 150 m squares; a square is drawn only when the camera is near it
+        const cells = new Map();
+        for (const a of slot.at) { const k = Math.floor(a[0] / 150) + ',' + Math.floor(a[2] / 150); if (!cells.has(k)) cells.set(k, []); cells.get(k).push(a); }
+        for (const list of cells.values()) {
+          const geo = part.geo.clone();   // own bounding sphere = the square, so three.js can skip squares off-screen
+          let cx = 0, cz = 0; for (const a of list) { cx += a[0]; cz += a[2]; } cx /= list.length; cz /= list.length;
+          geo.boundingSphere = new THREE.Sphere(new THREE.Vector3(cx, list[0][1] + 5, cz), 115);
+          const im = new THREE.InstancedMesh(geo, part.mat, list.length); im.castShadow = im.receiveShadow = true;
+          list.forEach(([x, y, z, yaw, item], i) => {
+            P.set(x, y, z); Q.setFromAxisAngle(UPV, yaw - turn); M4.compose(P, Q, ONE); im.setMatrixAt(i, M4);
+            if (item.fall) item.fall.parts = [[im, i, M4.clone()]];   // the knock-over animation now moves the model
+          });
+          scene.add(im); propCells.push({ im, x: cx, z: cz, far: PROP_FAR[key] });
+        }
+        for (const old of slot.inst) old.visible = false;
+      } else for (const g of slot.groups) {   // grouped props (few): replace what's inside the group
+        while (g.children.length) g.remove(g.children[0]);
+        const m = new THREE.Mesh(part.geo, part.mat); m.castShadow = m.receiveShadow = true;
+        if (turn) m.rotation.y = -turn; g.add(m);
+      }
+      modelStats.props = (modelStats.props || 0) + (slot.inst ? slot.at.length : slot.groups.length);
+    }
+  }
+
   const loader = new THREE.GLTFLoader();
   const kinds = Object.keys(MODEL_KITS).filter(k => MODEL_KITS[k] && MODEL_KITS[k].glb);
   let left = kinds.length;
@@ -88,8 +138,8 @@ const modelStats = { kits: 0, types: 0, placed: 0, near: 0, far: 0, ready: false
     const bin = atob(MODEL_KITS[kind].glb), buf = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
     loader.parse(buf.buffer, '', gltf => {
-      try { addKit(kind, MODEL_KITS[kind], gltf); } catch (e) { console.error('model kit', kind, e); }
-      if (--left === 0) { refresh(); setInterval(refresh, 400); modelStats.ready = true; }
+      try { if (kind === 'props') addProps(gltf); else addKit(kind, MODEL_KITS[kind], gltf); } catch (e) { console.error('model kit', kind, e); }
+      if (--left === 0) { if (groups.length) { refresh(); setInterval(refresh, 400); } if (propCells.length) { propRefresh(); setInterval(propRefresh, 400); } modelStats.ready = true; }
     }, e => { console.error('model kit', kind, e); if (--left === 0) modelStats.ready = true; });
   }
 })();
