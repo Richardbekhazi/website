@@ -1,0 +1,168 @@
+/* An invitation with a photographic facing page */
+.planner {
+  --accent:#7b2d24;
+  --sub:#765e54;
+  --side:clamp(1.8rem,4.6vw,4rem);
+  --gap:clamp(1.4rem,3.7vh,2.2rem);
+  background:#fcf7ef;
+  color:var(--ink);
+  width:min(980px,94vw);
+  max-height:min(94dvh,920px);
+  box-shadow:0 25px 100px #12040060;
+  border-radius:12px;
+  scrollbar-width:thin;
+  scrollbar-color:#906c57 transparent
+}
+.planner::backdrop{background:#110402bb;backdrop-filter:blur(16px)}
+.book-layout{display:grid;grid-template-columns:41% minmax(0,1fr);min-height:clamp(585px,73dvh,738px)}
+.book-art{isolation:isolate;position:relative;overflow:hidden;background:#2f0707;display:flex;align-items:flex-end;justify-content:center}
+.book-art>img,.book-art:after{position:absolute;inset:0;height:100%;width:100%;object-fit:cover;z-index:-2}
+.book-art>img{transition:opacity .6s,transform .9s var(--ease);transform:scale(1.045)}
+.book-art>img.receding{opacity:0;transform:scale(1)}
+.book-art:after{content:"";background:linear-gradient(#1905021f,transparent 50%,#19060230 65%,#1b0704ef);z-index:-1}
+.signature{display:grid;justify-items:center;color:var(--cream);font:500 2rem/1.1 Royal,serif;letter-spacing:-.03em;margin-bottom:2.45rem}
+.signature img{width:47px;margin-bottom:.58rem}
+.planner .dismiss,.calendar .circle{border-color:var(--line)}
+.planner .dismiss{top:20px;right:20px}
+.planner .circle:not(:disabled):hover{background:var(--wine);color:var(--cream)}
+.planner svg{stroke-linecap:round;stroke-linejoin:round}
+.planner :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.planner h2:focus{outline:none}
+.book-body{padding:clamp(2rem,5vh,3.4rem) var(--side);display:flex;flex-direction:column;justify-content:center;min-width:0}
+.book-header,.book-actions,.stepper,#date-open,.month-nav,.option,.progress{display:flex;align-items:center}
+.book-header{gap:1.1rem;color:var(--accent);margin:0 28px var(--gap) 0}
+.book-caption{font-size:.75rem;font-weight:650;letter-spacing:.19em;text-transform:uppercase}
+.progress{gap:4px}
+.progress i{width:22px;height:2px;background:#dfcfc0;position:relative}
+.progress i:after{content:"";position:absolute;inset:0;background:var(--accent);transform:scaleX(0);transform-origin:left;transition:transform .55s var(--ease)}
+.progress .filled:after{transform:scaleX(1)}
+.book-page h2{font-size:clamp(3.2rem,5.3vw,4.3rem);letter-spacing:-.055em;margin:0 0 var(--gap);line-height:.92}
+.book-page h2 em{color:var(--accent)}
+#occasions{border-top:1px solid var(--line)}
+.option{width:100%;gap:1.3rem;min-height:clamp(65px,8.4dvh,84px);font:500 clamp(1.78rem,2.55vw,2.16rem)/1.05 Royal,serif;letter-spacing:-.033em;border-bottom:1px solid var(--line);text-align:left;transition:color .35s}
+.option svg{width:33px;height:33px;color:var(--accent);flex-shrink:0}
+.option svg:last-child{width:18px;height:18px;margin-left:auto}
+.option span,.option svg{transition:transform .52s var(--ease)}
+.option.selected{color:var(--accent)}
+.option.selected span{font-style:italic}
+@media(hover:hover){
+ .option:hover{color:var(--accent)}
+ .option:hover span{transform:translateX(7px)}
+ .option:hover svg:first-child{transform:translateY(-2px) rotate(-7deg)}
+ .option:hover svg:last-child{transform:translateX(4px)}
+}
+.phone-line{font-size:.92rem;color:var(--sub);margin-top:var(--gap)}
+.phone-line a,.back,.copy-request,.clear-date,.back-date{font-weight:550;color:var(--accent);text-decoration:underline;text-decoration-thickness:1px;text-underline-offset:5px}
+.phone-line a{margin-left:.3em}
+.planner .field+.field,.planner fieldset+.field{margin-top:1.25rem}
+.field>label,.planner legend{display:flex;justify-content:space-between;width:100%;font-size:.94rem;font-weight:600}
+.field>label span{font-size:.88rem;color:var(--sub);font-weight:400}
+.field>input,.field textarea,.stepper,#date-open{font-size:1.08rem;border:0;background:transparent;width:100%;border-bottom:1px solid #ad908074;border-radius:0;min-height:50px;padding:9px 0;outline:0;transition:border .3s,box-shadow .3s}
+.field>input:focus,.field textarea:focus,.stepper:focus-within,#date-open:focus-visible{border-color:var(--accent);box-shadow:0 1px var(--accent);outline:none}
+.field textarea{display:block;resize:vertical;min-height:78px}
+.planner input::placeholder,.planner textarea::placeholder,#date-open:not(.chosen){color:#826d62;opacity:1}
+.stepper input{background:transparent;text-align:center;width:0;flex:1;border:0;padding:0;outline:0!important}
+.stepper{padding:4px 0}
+.stepper button{width:40px;height:40px;border-radius:50%;border:1px solid var(--line);color:var(--accent);font-size:1.3rem;line-height:1;transition:background .3s}
+.stepper button:hover{background:#f0e2cf}
+#size-error:not(:empty){font-size:.91rem;color:#9b1a13;margin-top:.6rem}
+#date-open,.month-nav,.book-actions{justify-content:space-between}
+#date-open svg{color:var(--accent)}
+.book-actions{gap:.65rem;margin-top:var(--gap)}
+.planner .pill{min-height:50px;color:var(--cream);background:var(--wine);gap:1.35rem;padding:.85rem 1.45rem;font-size:.97rem}
+.planner .pill:hover{background:#742b21}
+.planner .pill svg{color:var(--gold)}
+.planner fieldset{display:flex;gap:8px;flex-wrap:wrap;border:0;padding:0;min-width:0}
+.planner legend{padding:0 0 1rem;color:var(--sub);font-weight:400}
+.planner fieldset label{display:flex;gap:7px;align-items:center;border:1px solid #6d433950;line-height:1.2;padding:11px 14px;border-radius:30px;position:relative;font-size:.95rem;transition:color .3s,background .3s,border .3s}
+.planner fieldset input{cursor:pointer;position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%}
+.planner fieldset span{height:17px;width:17px;display:grid;place-items:center;pointer-events:none}
+.planner fieldset span:before{content:"+";font-size:1.17rem;line-height:15px}
+.planner fieldset svg{width:16px;height:16px;stroke-width:2;display:none}
+.planner fieldset label:hover{border-color:var(--accent)}
+.planner fieldset label:has(:checked){background:var(--wine);color:var(--cream)}
+.planner fieldset label:has(:focus-visible){outline:2px solid var(--accent);outline-offset:2px}
+.planner fieldset :checked+span svg{display:block}
+.planner fieldset :checked+span:before{display:none}
+.calendar{margin-top:.65rem}
+.month-nav{margin-bottom:1.5rem}
+.month-nav h3{font-size:clamp(1.8rem,3.15vw,2.55rem)}
+.month-nav button{width:40px;height:40px}
+.month-nav button:disabled,.days button:disabled{opacity:.34;cursor:default}
+.days,.week{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;justify-items:center;row-gap:.25rem}
+.week{font-size:.89rem;color:var(--sub);border-bottom:1px solid var(--line);padding-bottom:.75rem;margin-bottom:.8rem}
+.days{grid-template-rows:repeat(6,min(11vw,45px))}
+.days button{border-radius:50%;width:min(100%,45px);aspect-ratio:1;transition:background .22s,color .22s}
+.days button:not(:disabled):hover,.days [aria-current=date]{background:#efdfc9}
+.days button[aria-pressed=true]{background:var(--wine);color:var(--cream)}
+#review dl{margin:0 0 1.5rem;display:grid;grid-template-columns:auto minmax(0,1fr);line-height:1.35}
+#review dt,#review dd{border-bottom:1px solid var(--line);padding:.7rem 0;margin:0}
+#review dt{color:var(--sub);padding-right:.8rem}
+#review dd{text-align:right;font-weight:500;overflow-wrap:anywhere;white-space:pre-line}
+#review p{color:var(--sub);font-size:.94rem;overflow-wrap:anywhere}
+#review strong{color:var(--wine);font-weight:550}
+.copy-request{margin-top:1rem;font-size:.91rem;float:right;padding:.3rem 0}
+#manual-copy{width:100%;font-size:1rem;background:transparent;border:1px solid var(--line)}
+@media(max-width:900px){
+ .book-layout{grid-template-columns:37% minmax(0,1fr)}
+ .planner{--side:3.75vw}
+ .signature{font-size:1.65rem}
+}
+@media(max-width:740px){
+ .planner{--side:clamp(1.2rem,6vw,2.2rem);--gap:1.45rem;width:min(520px,94vw);max-height:94dvh}
+ .book-layout{display:block;min-height:0}
+ .book-art{height:clamp(96px,18dvh,165px);justify-content:flex-start}
+ .book-art>img{object-position:50% 39%}
+ .book-art:after{background:linear-gradient(90deg,#190303a6,#1c070538),linear-gradient(0deg,#1806029c,transparent)}
+ .signature{margin:0 0 1.15rem var(--side);display:flex;align-items:center;gap:.7rem;font-size:1.5rem}
+ .signature img{width:34px;margin:0}
+ .planner .dismiss{top:12px;right:12px;background:#23080796;color:var(--cream);border-color:#ffffff88}
+ .planner .dismiss:focus-visible{outline-color:var(--cream)}
+ .book-body{padding:1.7rem var(--side) 2rem}
+ .book-header{gap:.8rem;margin-right:0}
+ .book-caption{font-size:.75rem;letter-spacing:.13em}
+ .book-page h2{font-size:clamp(2.8rem,11.9vw,3.5rem)}
+ .calendar .days button{height:100%;width:auto;max-width:100%}
+ .option{font-size:clamp(1.55rem,6vw,1.9rem);min-height:62px;gap:.92rem}
+ .option svg{height:28px;width:28px}
+ .planner .pill{font-size:.92rem;gap:.8rem;padding:.75rem 1.2rem}
+ .planner fieldset label{padding:10px 11px;font-size:.9rem}
+ .book-actions{font-size:.94rem}
+}
+@media(max-width:365px){
+ .planner .pill{gap:.45rem;padding:.65rem .9rem}
+ .progress i{width:15px}
+ .book-header{margin-right:0}
+ .book-caption{letter-spacing:.08em}
+ .stepper input{font-size:1rem}
+ .book-header{gap:.6rem}
+ .planner fieldset label{padding:10px;font-size:.88rem}
+}
+@media(max-height:660px) and (min-width:741px){
+ .book-body{padding-top:2rem;padding-bottom:2rem}
+ .planner{--gap:1.25rem}
+ .book-page h2{font-size:3.2rem}
+ .book-layout{min-height:530px}
+ .option{min-height:58px}
+}
+.field textarea{resize:none;scrollbar-width:thin;scrollbar-color:#a98c79 transparent}
+@media(max-height:690px) and (max-width:740px){
+ .book-art{height:82px}
+ .book-body{padding-block:1.3rem}
+ .planner{--gap:1.1rem}
+ .option{min-height:55px}
+ .book-page h2{font-size:2.65rem}
+ .signature{font-size:1.3rem;margin-bottom:.8rem}
+ .planner .field+.field,.planner fieldset+.field{margin-top:1rem}
+ .planner .dismiss{width:38px;height:38px;top:8px;right:8px}
+ .book-layout:has(#review:not([hidden])) .book-art{display:none}
+ .book-layout:has(#review:not([hidden])) .dismiss{color:var(--wine);background:transparent;border-color:var(--line)}
+ .book-layout:has(#review:not([hidden])) .book-header{padding-right:35px}
+}
+@media(max-height:690px) and (max-width:740px){
+ #review dt,#review dd{padding-block:.5rem}
+ #review dl{margin-bottom:1rem}
+ .copy-request{margin-top:.6rem}
+ #review .book-actions{margin-top:.75rem}
+ #review p{font-size:.9rem}
+}
